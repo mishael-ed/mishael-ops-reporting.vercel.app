@@ -31,10 +31,12 @@ h1{font-size:24px;margin:0 0 4px;letter-spacing:-0.01em}
 .sub{color:var(--ink2);font-size:13px}
 .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 label.sel{font-size:12px;color:var(--ink2);display:block;margin-bottom:4px}
-select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;min-height:38px}
+select,button,input[type=date]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;min-height:38px}
 select{min-width:290px;max-width:100%}
 button{cursor:pointer}
-button:hover,select:hover{border-color:var(--axis)}
+button:disabled{opacity:.6;cursor:progress}
+input[type=date]{min-width:160px}
+button:hover,select:hover,input[type=date]:hover{border-color:var(--axis)}
 :focus-visible{outline:2px solid var(--s1);outline-offset:2px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:16px}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--border);border-radius:999px;padding:2px 10px;background:var(--chip)}
@@ -93,6 +95,15 @@ footer{color:var(--ink2);font-size:12px;margin-top:24px}
       <button id="refresh" type="button">Refresh</button>
     </div>
   </header>
+  <section class="card" id="customCard" style="padding:14px 20px">
+    <form id="customForm" class="controls" style="align-items:flex-end">
+      <div><label class="sel" for="cStart">Custom range start</label><input type="date" id="cStart" min="2025-01-01" max="2026-06-30" value="2026-04-01" required></div>
+      <div><label class="sel" for="cEnd">Custom range end</label><input type="date" id="cEnd" min="2025-01-01" max="2026-06-30" value="2026-06-30" required></div>
+      <button type="submit" id="cRun">Show report</button>
+      <label class="muted" style="font-size:13px"><input type="checkbox" id="cFresh"> Run fresh (recalculates and calls Claude)</label>
+    </form>
+    <div id="cStatus" class="sub" role="status" aria-live="polite" style="margin-top:8px">Data covers 1 Jan 2025 to 30 Jun 2026. A new date range takes about a minute to build, saved ranges open instantly.</div>
+  </section>
   <main id="app"><div class="skeleton">Loading report...</div></main>
   <footer>
     Read live from Supabase (report tables, read-only). Calculated by an n8n workflow, summarised by Claude from the calculated metrics only.
@@ -107,6 +118,7 @@ footer{color:var(--ink2);font-size:12px;margin-top:24px}
 // ---- CONFIG: both values are safe to expose. The key is the publishable key, read-only through row level security. ----
 const SUPABASE_URL = 'https://iakdgdtpwvltnmyhvoux.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_VQa1MeIyGNOcUBeotnCW-Q_gUIa_puC';
+const WEBHOOK_URL = 'https://cohort4poda.app.n8n.cloud/webhook/ops-report';
 // -----------------------------------------------------------------------------------------------------------------------
 
 const $ = s => document.querySelector(s);
@@ -302,6 +314,43 @@ async function load(keepId){
 
 $('#periodSel').addEventListener('change', e => showRun(e.target.value));
 $('#refresh').addEventListener('click', () => load($('#periodSel').value));
+
+let busy = false;
+$('#customForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (busy) return;
+  const s = $('#cStart').value, en = $('#cEnd').value, st = $('#cStatus');
+  if (!s || !en) return;
+  if (s > en) { st.textContent = 'The start date must be on or before the end date.'; return; }
+  if (s < '2025-01-01' || en > '2026-06-30') { st.textContent = 'Pick dates between 1 Jan 2025 and 30 Jun 2026.'; return; }
+  const label = 'Custom range (' + s + ' to ' + en + ')';
+  const existing = runs.find(r => r.period_label === label);
+  if (existing && !$('#cFresh').checked) {
+    $('#periodSel').value = existing.id;
+    showRun(existing.id);
+    st.textContent = 'Showing the saved report for ' + s + ' to ' + en + '.';
+    return;
+  }
+  busy = true;
+  $('#cRun').disabled = true;
+  st.textContent = 'Building the report for ' + s + ' to ' + en + '. This takes about a minute...';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 180000);
+  try {
+    const r = await fetch(WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ period: 'custom', start: s, end: en }), signal: ctrl.signal });
+    if (!r.ok) throw new Error('The workflow returned an error (' + r.status + ').');
+    const out = await r.json();
+    await load(out.run_id);
+    st.textContent = 'Report ready for ' + s + ' to ' + en + (out.status === 'partial' ? ' (the AI summary was unavailable for this run).' : '.');
+  } catch (err) {
+    const msg = err.name === 'AbortError' ? 'it took too long, try again in a minute.' : (err.message === 'Failed to fetch' ? 'could not reach the workflow. Check that it is published.' : err.message);
+    st.textContent = 'Could not build the report: ' + msg;
+  } finally {
+    clearTimeout(timer);
+    busy = false;
+    $('#cRun').disabled = false;
+  }
+});
 load();
 </script>
 </body>
