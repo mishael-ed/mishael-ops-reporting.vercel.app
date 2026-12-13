@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations Reporting Dashboard</title>
+<meta name="description" content="Sales, project delivery and people operations metrics with an AI executive summary, read live from Supabase.">
+<style>
+:root{
+  color-scheme: light;
+  --plane:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666;
+  --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,0.10);
+  --s1:#257de0; --s2:#f47230;
+  --good:#006c10; --bad:#b42324; --crit:#dc3c3d; --serious:#f18a59; --warn:#fbb315;
+  --chip:#f1f1f1;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --plane:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c;
+    --grid:#303030; --axis:#474747; --border:rgba(255,255,255,0.10);
+    --s1:#338ced; --s2:#e76624;
+    --good:#53c556; --bad:#f26a6b; --chip:#262626;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:24px 20px 56px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
+h1{font-size:24px;margin:0 0 4px;letter-spacing:-0.01em}
+.sub{color:var(--ink2);font-size:13px}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+label.sel{font-size:12px;color:var(--ink2);display:block;margin-bottom:4px}
+select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;min-height:38px}
+select{min-width:290px;max-width:100%}
+button{cursor:pointer}
+button:hover,select:hover{border-color:var(--axis)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:16px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--border);border-radius:999px;padding:2px 10px;background:var(--chip)}
+.banner{border:1px solid var(--serious);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px;background:var(--surface)}
+h2{font-size:17px;margin:0 0 4px}
+h3{font-size:13px;margin:0 0 10px;color:var(--ink2);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.summary{font-size:16px;line-height:1.6;margin:8px 0 0}
+.period{font-size:13px;color:var(--ink2)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:14px 0 18px}
+.tile{border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--surface)}
+.tile .l{font-size:12px;color:var(--ink2)}
+.tile .v{font-size:28px;font-weight:650;letter-spacing:-0.01em;margin:2px 0}
+.tile .d{font-size:12px;color:var(--ink2)}
+.d.better{color:var(--good)} .d.worse{color:var(--bad)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.chart{border:1px solid var(--border);border-radius:12px;padding:14px}
+.row{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:center;margin:8px 0;font-size:13px}
+.row .name{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars{display:flex;flex-direction:column;gap:3px}
+.bar{display:flex;align-items:center;gap:8px}
+.bar i{display:block;height:12px;border-radius:0 4px 4px 0;min-width:2px}
+.bar span{font-size:12px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin-bottom:6px}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+details{margin-top:10px;font-size:13px}
+summary{cursor:pointer;color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--ink2);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+ul.items{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+ul.items li{border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.tag{font-size:11px;font-weight:600;border-radius:6px;padding:1px 7px;margin-right:8px;border:1px solid var(--border)}
+.t-high{border-color:var(--crit);color:var(--crit)} .t-medium{border-color:var(--serious);color:var(--ink)} .t-low{color:var(--ink2)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+.muted{color:var(--ink2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+.skeleton{color:var(--ink2);padding:40px 0;text-align:center}
+.err{border:1px solid var(--crit);border-radius:10px;padding:14px;color:var(--ink)}
+footer{color:var(--ink2);font-size:12px;margin-top:24px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Operations Reporting</h1>
+      <div class="sub" id="meta">Sales, project delivery and people operations</div>
+    </div>
+    <div class="controls">
+      <div>
+        <label class="sel" for="periodSel">Reporting period</label>
+        <select id="periodSel" aria-label="Reporting period"></select>
+      </div>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+  </header>
+  <main id="app"><div class="skeleton">Loading report...</div></main>
+  <footer>
+    Read live from Supabase (report tables, read-only). Calculated by an n8n workflow, summarised by Claude from the calculated metrics only.
+    <details>
+      <summary>How the figures are defined</summary>
+      <p>Reference date is 30 June 2026. Records are filtered by period before any calculation. Win rate is won divided by won plus lost. Marketing spend repeats on every lead row of a month, so each calendar month with leads in the period is counted once. Active projects are In Progress or Blocked projects kicked off on or before the period end. Headcount is decided by start and exit dates, not by the status label. Changes compare against the previous period of equal length. Records with missing or invalid fields are kept, flagged in the data quality section, and left out only of the specific figure they cannot support.</p>
+    </details>
+  </footer>
+</div>
+
+<script>
+// ---- CONFIG: both values are safe to expose. The key is the publishable key, read-only through row level security. ----
+const SUPABASE_URL = 'https://iakdgdtpwvltnmyhvoux.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_VQa1MeIyGNOcUBeotnCW-Q_gUIa_puC';
+// -----------------------------------------------------------------------------------------------------------------------
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+const SALES = [
+  ['total_leads','Total leads','num',null],
+  ['closed_won','Closed won deals','num',true],
+  ['closed_lost','Closed lost deals','num',false],
+  ['revenue_won','Revenue won','num',true],
+  ['pipeline_value','Pipeline value','num',true],
+  ['win_rate','Win rate','pct',true],
+  ['marketing_spend','Marketing spend','num',null],
+  ['cost_per_lead','Cost per lead','num',false]
+];
+const DELIVERY = [
+  ['active_projects','Active projects','num',null],
+  ['completed_projects','Completed projects','num',true],
+  ['blocked_projects','Blocked projects','num',false],
+  ['on_time_rate','On-time completion','pct',true],
+  ['avg_delay_days','Average delay','days',false],
+  ['budget_variance','Budget variance','signed',false],
+  ['over_budget_projects','Over-budget projects','num',false]
+];
+const PEOPLE = [
+  ['applications','Applications','num',null],
+  ['offers_accepted','Offers accepted','num',null],
+  ['new_hires','New hires','num',null],
+  ['exits','Exits','num',false],
+  ['active_headcount','Active headcount','num',null],
+  ['time_to_hire_days','Time to hire','days',false],
+  ['offer_acceptance_days','Offer acceptance time','days',false],
+  ['attrition_rate','Attrition rate','pct',false]
+];
+
+function fmt(v, kind){
+  if (v === null || v === undefined || isNaN(Number(v))) return '–';
+  const n = Number(v);
+  if (kind === 'pct') return nf.format(n) + '%';
+  if (kind === 'days') return nf.format(n) + ' d';
+  if (kind === 'signed') return (n > 0 ? '+' : '') + nf.format(n);
+  return nf.format(n);
+}
+
+async function api(path){
+  const r = await fetch(SUPABASE_URL + '/rest/v1/' + path, { headers: { apikey: SUPABASE_KEY, Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Request failed (' + r.status + ') for ' + path.split('?')[0]);
+  return r.json();
+}
+
+function tile(m, cfg){
+  const [key, label, kind, higherBetter] = cfg;
+  const row = m[key];
+  const cur = row ? row.metric_value : null;
+  const prev = row && row.breakdown ? row.breakdown.previous : null;
+  let d = 'No previous period data', cls = '';
+  if (cur === null || cur === undefined) {
+    d = 'Not enough valid data in this period';
+  } else if (prev !== null && prev !== undefined) {
+    const diff = Number(cur) - Number(prev);
+    if (diff === 0) d = 'No change vs previous (' + fmt(prev, kind) + ')';
+    else {
+      const arrow = diff > 0 ? '▲' : '▼';
+      let verdict = '';
+      if (higherBetter !== null) {
+        const better = (diff > 0) === higherBetter;
+        cls = better ? 'better' : 'worse';
+        verdict = better ? ' · better' : ' · worse';
+      }
+      d = arrow + ' ' + (diff > 0 ? '+' : '') + nf.format(diff) + ' vs previous (' + fmt(prev, kind) + ')' + verdict;
+    }
+  }
+  return '<div class="tile"><div class="l">' + esc(label) + '</div><div class="v">' + esc(fmt(cur, kind)) + '</div><div class="d ' + cls + '">' + esc(d) + '</div></div>';
+}
+
+function tiles(m, list){ return '<div class="tiles">' + list.map(c => tile(m, c)).join('') + '</div>'; }
+
+function singleBars(title, by, prev, color){
+  const keys = Object.keys(by || {});
+  if (!keys.length) return '<div class="chart"><h3>' + esc(title) + '</h3><div class="muted">No data for this period.</div></div>';
+  const max = Math.max(...keys.map(k => Number(by[k]) || 0), 1);
+  const rows = keys.sort((a,b) => by[b] - by[a]).map(k =>
+    '<div class="row"><div class="name" title="' + esc(k) + '">' + esc(k) + '</div><div class="bar" title="' + esc(k) + ': ' + esc(nf.format(by[k])) + '"><i style="width:' + (100 * by[k] / max * 0.78) + '%;background:' + color + '"></i><span>' + esc(nf.format(by[k])) + '</span></div></div>'
+  ).join('');
+  const all = Array.from(new Set([...keys, ...Object.keys(prev || {})]));
+  const tbl = '<details><summary>View as table</summary><table><thead><tr><th>Name</th><th class="n">This period</th><th class="n">Previous</th></tr></thead><tbody>' +
+    all.map(k => '<tr><td>' + esc(k) + '</td><td class="n">' + esc(fmt(by[k] ?? 0)) + '</td><td class="n">' + esc(fmt((prev || {})[k] ?? 0)) + '</td></tr>').join('') + '</tbody></table></details>';
+  return '<div class="chart"><h3>' + esc(title) + '</h3>' + rows + tbl + '</div>';
+}
+
+function teamChart(by, prev){
+  const teams = Object.keys(by || {});
+  if (!teams.length) return '<div class="chart"><h3>Delivery load by team</h3><div class="muted">No data for this period.</div></div>';
+  const max = Math.max(...teams.map(t => Math.max(by[t].active || 0, by[t].blocked || 0)), 1);
+  const bar = (v, color, label, t) => '<div class="bar" title="' + esc(t + ' ' + label + ': ' + v) + '"><i style="width:' + (100 * v / max * 0.78) + '%;background:' + color + '"></i><span>' + esc(v) + '</span></div>';
+  const rows = teams.map(t => '<div class="row"><div class="name" title="' + esc(t) + '">' + esc(t) + '</div><div class="bars">' + bar(by[t].active || 0, 'var(--s1)', 'active', t) + bar(by[t].blocked || 0, 'var(--s2)', 'blocked', t) + '</div></div>').join('');
+  const tbl = '<details><summary>View as table</summary><table><thead><tr><th>Team</th><th class="n">Active</th><th class="n">Blocked</th><th class="n">Completed</th><th class="n">Active (prev)</th><th class="n">Blocked (prev)</th><th class="n">Completed (prev)</th></tr></thead><tbody>' +
+    teams.map(t => { const p = (prev || {})[t] || {}; return '<tr><td>' + esc(t) + '</td><td class="n">' + esc(by[t].active || 0) + '</td><td class="n">' + esc(by[t].blocked || 0) + '</td><td class="n">' + esc(by[t].completed || 0) + '</td><td class="n">' + esc(p.active ?? 0) + '</td><td class="n">' + esc(p.blocked ?? 0) + '</td><td class="n">' + esc(p.completed ?? 0) + '</td></tr>'; }).join('') + '</tbody></table></details>';
+  return '<div class="chart"><h3>Delivery load by team</h3><div class="legend"><span><b style="background:var(--s1)"></b>Active</span><span><b style="background:var(--s2)"></b>Blocked</span></div>' + rows + tbl + '</div>';
+}
+
+function ownerLine(by){
+  const k = Object.keys(by || {});
+  if (!k.length) return '';
+  return '<p class="muted" style="margin:10px 0 0">Active projects by owner: ' + k.map(o => esc(o) + ' ' + esc(by[o])).join(' · ') + '</p>';
+}
+
+const SEV = { high: '▲ High', medium: '◆ Medium', low: '● Low' };
+function items(list, kind){
+  if (!list || !list.length) return '<p class="muted">Nothing to flag for this period.</p>';
+  return '<ul class="items">' + list.map(x => {
+    const lvl = kind === 'risk' ? x.severity : x.priority;
+    return '<li><span class="tag t-' + esc(lvl) + '">' + esc(SEV[lvl] || lvl) + '</span><span class="pill">' + esc(x.department) + '</span><div style="margin-top:6px"><b>' + esc(kind === 'risk' ? x.title : x.action) + '</b></div><div class="muted">' + esc(kind === 'risk' ? x.detail : x.reason) + '</div></li>';
+  }).join('') + '</ul>';
+}
+
+const ISSUE_LABEL = {
+  missing_status:'Missing status', missing_deal_amount:'Missing deal amount', invalid_date:'Invalid date', missing_date:'Missing date',
+  missing_lead_source:'Missing lead source', missing_actual_cost:'Missing actual cost', missing_due_date:'Missing due date',
+  missing_completed_date:'Missing completed date', missing_offer_accepted_date:'Missing offer accepted date',
+  skipped_in_calculation:'Affects this period', no_records_for_period:'No records for period', duplicate_id:'Duplicate ID', missing_id:'Missing ID'
+};
+function warnings(list){
+  if (!list.length) return '<p class="muted">No data quality warnings for this run.</p>';
+  const counts = {};
+  list.forEach(w => counts[w.issue] = (counts[w.issue] || 0) + 1);
+  const chips = Object.keys(counts).map(i => '<span class="pill">' + esc(ISSUE_LABEL[i] || i) + ' · ' + counts[i] + '</span>').join('');
+  const rows = list.map(w => '<tr><td>' + esc(w.source) + '</td><td>' + esc(w.record_id) + '</td><td>' + esc(ISSUE_LABEL[w.issue] || w.issue) + '</td><td>' + esc(w.detail) + '</td></tr>').join('');
+  return '<div class="chips">' + chips + '</div><details open><summary>' + list.length + ' warnings</summary><table><thead><tr><th>Source</th><th>Record</th><th>Issue</th><th>Detail</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
+}
+
+function when(iso){
+  try { return new Date(iso).toLocaleString('en-GB', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }); } catch (e) { return iso; }
+}
+
+let runs = [];
+
+async function showRun(id){
+  const app = $('#app');
+  app.innerHTML = '<div class="skeleton">Loading report...</div>';
+  try {
+    const [mets, ins, warns] = await Promise.all([
+      api('report_metrics?run_id=eq.' + id + '&select=department,metric_name,metric_value,breakdown,note'),
+      api('report_insights?run_id=eq.' + id + '&select=*'),
+      api('data_quality_warnings?run_id=eq.' + id + '&select=source,record_id,issue,detail&order=source.asc,record_id.asc')
+    ]);
+    const run = runs.find(r => r.id === id);
+    const m = {};
+    mets.forEach(x => { m[x.metric_name] = { ...x, metric_value: x.metric_value === null ? null : Number(x.metric_value) }; });
+    const ai = ins[0];
+    const get = (n, k) => (m[n] && m[n].breakdown && m[n].breakdown[k]) || null;
+    $('#meta').textContent = 'Updated ' + when(run.created_at) + ' · ' + run.model;
+
+    let html = '';
+    if (run.status === 'partial') html += '<div class="banner"><b>AI summary unavailable for this run.</b> The calculated metrics below are complete and correct. ' + esc(run.error_note || '') + '</div>';
+
+    html += '<section class="card"><div class="period">' + esc(run.period_label) + '</div><h2>Executive summary</h2><p class="summary">' + esc(ai ? ai.executive_summary : 'No AI summary stored for this run.') + '</p></section>';
+
+    html += '<section class="card"><h2>Sales</h2>' + tiles(m, SALES) + '<div class="charts">' + singleBars('Revenue won by lead source', get('revenue_by_source','by'), get('revenue_by_source','previous'), 'var(--s1)') + '</div></section>';
+
+    html += '<section class="card"><h2>Project delivery</h2>' + tiles(m, DELIVERY) + '<div class="charts">' + teamChart(get('load_by_team','by'), get('load_by_team','previous')) + '</div>' + ownerLine(get('active_by_owner','by')) + '</section>';
+
+    html += '<section class="card"><h2>People operations</h2>' + tiles(m, PEOPLE) + '<div class="charts">' + singleBars('Active headcount by department', get('headcount_by_department','by'), get('headcount_by_department','previous'), 'var(--s1)') + singleBars('Exits by department', get('exits_by_department','by'), get('exits_by_department','previous'), 'var(--s2)') + '</div></section>';
+
+    html += '<div class="grid2"><section class="card"><h2>Risks and anomalies</h2>' + items(ai && ai.risks, 'risk') + '</section><section class="card"><h2>Recommended actions</h2>' + items(ai && ai.recommended_actions, 'action') + '</section></div>';
+
+    html += '<section class="card"><h2>Data quality</h2><p class="summary" style="font-size:15px">' + esc(ai ? ai.data_quality_summary : '') + '</p>' + warnings(warns) + '</section>';
+
+    app.innerHTML = html;
+  } catch (e) {
+    app.innerHTML = '<div class="err"><b>Could not load this report.</b><div class="muted">' + esc(e.message) + '</div></div>';
+  }
+}
+
+async function load(keepId){
+  const app = $('#app');
+  if (SUPABASE_KEY.startsWith('PASTE_')) { app.innerHTML = '<div class="err"><b>Dashboard not configured.</b> Paste the Supabase publishable key into SUPABASE_KEY at the top of the script.</div>'; return; }
+  try {
+    const all = await api('report_runs?select=id,period_label,period_start,period_end,status,model,error_note,created_at&status=in.(completed,partial)&order=created_at.desc');
+    const seen = new Set();
+    runs = all.filter(r => { if (seen.has(r.period_label)) return false; seen.add(r.period_label); return true; });
+    if (!runs.length) { app.innerHTML = '<div class="skeleton">No reports yet. Run the workflow to create one.</div>'; return; }
+    const sel = $('#periodSel');
+    sel.innerHTML = runs.map(r => '<option value="' + esc(r.id) + '">' + esc(r.period_label) + '</option>').join('');
+    const pick = runs.find(r => r.id === keepId) ? keepId : runs[0].id;
+    sel.value = pick;
+    showRun(pick);
+  } catch (e) {
+    app.innerHTML = '<div class="err"><b>Could not load reports.</b><div class="muted">' + esc(e.message) + '</div></div>';
+  }
+}
+
+$('#periodSel').addEventListener('change', e => showRun(e.target.value));
+$('#refresh').addEventListener('click', () => load($('#periodSel').value));
+load();
+</script>
+</body>
+</html>
