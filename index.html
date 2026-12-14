@@ -254,7 +254,7 @@ const DELIVERY = [
   ['completed_projects','Completed projects','num',true,'Projects that were finished.'],
   ['blocked_projects','Blocked projects','num',false,'Projects that are stuck and need help.'],
   ['on_time_rate','Finished on time','pct',true,'Share of finished projects that met their due date.'],
-  ['avg_delay_days','Average delay','days',false,'How late finished projects ran, on average.'],
+  ['avg_delay_days','Average delay','days',false,'Average days late, counting only the finished projects that missed their due date.'],
   ['budget_variance','Budget variance','signed',false,'Gap between planned and actual cost. Lower is better.'],
   ['over_budget_projects','Over-budget projects','num',false,'Projects that cost more than planned.']
 ];
@@ -264,7 +264,7 @@ const PEOPLE = [
   ['new_hires','New hires','num',null,'People who started work.'],
   ['exits','Leavers','num',false,'People who left the company.'],
   ['active_headcount','Current headcount','num',null,'People employed at the end of the period.'],
-  ['time_to_hire_days','Time to hire','days',false,'Average days it took to fill a role.'],
+  ['time_to_hire_days','Time to hire','days',false,'Average days from the job application to the person starting.'],
   ['offer_acceptance_days','Time to accept an offer','days',false,'Average days a candidate took to say yes.'],
   ['attrition_rate','Staff turnover','pct',false,'Share of staff who left.']
 ];
