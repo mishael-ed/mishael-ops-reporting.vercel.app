@@ -817,20 +817,33 @@ $('#customForm').addEventListener('submit', async e => {
   prog.innerHTML = progressHtml(range, 0);
   prog.scrollIntoView({ block: 'nearest' });
   const tick = setInterval(() => { prog.innerHTML = progressHtml(range, Math.floor((Date.now() - t0) / 1000)); }, 1000);
-  const startedAt = new Date(Date.now() - 60000).toISOString();
+  // remember the reports that already exist for this range, so only the one we start now is watched
+  const known = new Set();
+  try {
+    (await api('report_runs?select=id&period_label=eq.' + encodeURIComponent(label) + '&order=created_at.desc&limit=10')).forEach(x => known.add(x.id));
+  } catch (e) { /* carry on */ }
   try {
     const r = await fetch(WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ period: 'custom', start: s, end: en }) });
     if (!r.ok) throw new Error('webhook');
     let found = null;
+    let started = false;
     for (let i = 0; i < 40 && !found; i++) {
       await new Promise(res => setTimeout(res, 5000));
       try {
-        const rows = await api('report_runs?select=id,status&period_label=eq.' + encodeURIComponent(label) + '&created_at=gte.' + startedAt + '&status=in.(completed,partial,failed)&order=created_at.desc&limit=1');
-        if (rows.length) found = rows[0];
-      } catch (pollErr) { /* one failed check, keep waiting */ }
+        const rows = await api('report_runs?select=id,status&period_label=eq.' + encodeURIComponent(label) + '&order=created_at.desc&limit=10');
+        const mine = rows.find(x => !known.has(x.id));
+        if (mine) {
+          started = true;
+          if (mine.status === 'completed' || mine.status === 'partial') found = mine;
+          else if (mine.status === 'failed') throw new Error('failed');
+        }
+      } catch (pollErr) {
+        if (pollErr.message === 'failed') throw pollErr; /* any other error: one failed check, keep waiting */
+      }
+      // a real run records itself within seconds; if nothing has appeared after 30 seconds it never started
+      if (!started && !found && i >= 5) throw new Error('notstarted');
     }
     if (!found) throw new Error('timeout');
-    if (found.status === 'failed') throw new Error('failed');
     setBusy(false);
     await load(found.id);
     clearInterval(tick);
@@ -844,6 +857,7 @@ $('#customForm').addEventListener('submit', async e => {
     let msg;
     if (err.message === 'timeout') msg = 'The report is taking longer than expected, so we stopped waiting. It may still finish in the background. Wait a minute, then press "Check for updates" to see if it has arrived. If not, press Build report to try again.';
     else if (err.message === 'failed') msg = 'The report could not be finished this time. Nothing was lost, and the reports you already have are still available. Wait a minute and press Build report to try again. If it keeps happening, tell the person who looks after this dashboard.';
+    else if (err.message === 'notstarted') msg = 'The report builder did not start this report. It may be busy, have reached its daily limit, or be unable to reach its database. Wait a few minutes and press Build report to try again. If it keeps happening, tell the person who looks after this dashboard.';
     else if (err.message === 'webhook') msg = 'The report builder did not accept the request. Please wait a minute and try again. If it keeps happening, tell the person who looks after this dashboard.';
     else msg = 'We could not reach the report builder. Check your internet connection and press Build report to try again.';
     say('Sorry, we could not build that report. ' + msg, true);
