@@ -458,7 +458,7 @@ const ISSUE_LABEL = {
   missing_status:'Missing status', missing_deal_amount:'Missing deal amount', invalid_date:'Invalid date', missing_date:'Missing date',
   missing_lead_source:'Missing lead source', missing_actual_cost:'Missing actual cost', missing_due_date:'Missing due date',
   missing_completed_date:'Missing completed date', missing_offer_accepted_date:'Missing offer accepted date',
-  skipped_in_calculation:'Left out of a figure', no_records_for_period:'No records in this period', duplicate_id:'Duplicate ID', duplicate_conflict:'Conflicting duplicate ID', missing_id:'Missing ID',
+  skipped_in_calculation:'Left out of a figure', no_records_for_period:'No records in this period', duplicate_id:'Duplicate ID', duplicate_conflict:'Conflicting duplicate ID', status_date_conflict:'Status and date disagree', date_order:'Dates out of order', future_date:'Date in the future', missing_id:'Missing ID',
   schema_missing_field:'Column missing from the source', schema_new_field:'New column in the source', source_check:'Source check'
 };
 function issueName(k){
@@ -487,6 +487,7 @@ function warnings(list, aiText){
 
 /* ---------- state and picker ---------- */
 let runs = [];
+let FAILS = [];
 let currentId = null;
 
 function kindOf(label){
@@ -575,6 +576,10 @@ async function showRun(id){
     $('#otherList').querySelectorAll('button').forEach(b => b.setAttribute('aria-current', String(b.dataset.id === id)));
 
     let html = '';
+    const lastFail = FAILS.find(f => f.period_label === run.period_label && new Date(f.created_at) > new Date(run.created_at));
+    if (lastFail) {
+      html += '<div class="banner" role="status"><b>The latest rebuild of this report did not finish.</b>It failed on ' + esc(when(lastFail.created_at)) + '. You are looking at the last report that worked, built on ' + esc(when(run.created_at)) + '. Rebuilding again later usually fixes it. If it keeps happening, tell the person who looks after this dashboard.</div>';
+    }
     const noSummary = !ai || !ai.executive_summary;
 
     // 0. source problems
@@ -632,6 +637,7 @@ async function load(keepId){
   try {
     const all = await api('report_runs?select=id,period_label,period_start,period_end,status,model,error_note,created_at&status=in.(completed,partial)&order=created_at.desc');
     const seen = new Set();
+    FAILS = await api('report_runs?select=id,period_label,created_at&status=eq.failed&order=created_at.desc&limit=30').catch(() => []);
     runs = all.filter(r => { if (seen.has(r.period_label)) return false; seen.add(r.period_label); return true; });
     if (!runs.length) {
       $('#showing').textContent = 'No reports yet';
