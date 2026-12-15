@@ -254,7 +254,7 @@ footer{color:var(--ink2);font-size:14px;margin-top:28px}
     <p>Figures come from company records and are calculated automatically. The written summary, risks and actions are drafted by an AI assistant using only those calculated figures.</p>
     <details>
       <summary>How the figures are worked out</summary>
-      <p style="margin-top:8px">Today's date for this report is 30 June 2026. Records are filtered to the chosen period before anything is calculated. Win rate is deals won divided by deals won plus lost. Marketing spend repeats on every lead row for a month, so each calendar month with leads in the period is counted once. Active projects are In Progress or Blocked projects that started on or before the end of the period. Headcount comes from start and exit dates, not from the status label. "Previous period" means the stretch of time just before this one, with the same length. Records with missing or invalid fields are kept and listed under Data quality. They are left out only of the specific figure they cannot support.</p>
+      <p style="margin-top:8px">Today's date for this report is 30 June 2026. Records are filtered to the chosen period before anything is calculated. Win rate is deals won divided by deals won plus lost. Marketing spend repeats on every lead row for a month, so each calendar month with leads in the period is counted once. If a period covers only part of a month, the spend shown is the full month figure and the tile says so. Active and Blocked projects are a snapshot of today, because past statuses are not stored, so they are never compared with an earlier period. Headcount comes from start and exit dates, not from the status label. "Previous period" means the stretch of time just before this one, with the same length. Records with missing or invalid fields are kept and listed under Data quality. They are left out only of the specific figure they cannot support.</p>
     </details>
   </footer>
 </div>
@@ -405,7 +405,7 @@ function tile(m, cfg){
   const verdict = bad ? '' : cls === 'better' ? '<span class="verdict">✓ Better</span>' : cls === 'worse' ? '<span class="verdict">✕ Worse</span>' : '';
   return '<div class="tile' + (bad ? ' unreliable' : '') + '"><div class="l">' + esc(label) + '</div><div class="v">' + esc(fmt(cur, kind)) + '</div>' + (bad ? '<span class="unrel">⚠ Unreliable</span>' : '') +
     '<div class="d ' + cls + '">' + (icon ? '<span aria-hidden="true">' + icon + '</span> ' : '') + '<span>' + esc(d) + '</span>' + verdict + '</div>' +
-    '<div class="hint">' + esc(hint) + '</div></div>';
+    '<div class="hint">' + esc(hint + (row && row.breakdown && row.breakdown.spend_note && !bad ? ' ' + row.breakdown.spend_note : '')) + '</div></div>';
 }
 function tiles(m, list){ return '<div class="tiles">' + list.map(c => tile(m, c)).join('') + '</div>'; }
 
@@ -457,7 +457,7 @@ const ISSUE_LABEL = {
   missing_status:'Missing status', missing_deal_amount:'Missing deal amount', invalid_date:'Invalid date', missing_date:'Missing date',
   missing_lead_source:'Missing lead source', missing_actual_cost:'Missing actual cost', missing_due_date:'Missing due date',
   missing_completed_date:'Missing completed date', missing_offer_accepted_date:'Missing offer accepted date',
-  skipped_in_calculation:'Left out of a figure', no_records_for_period:'No records in this period', duplicate_id:'Duplicate ID', missing_id:'Missing ID',
+  skipped_in_calculation:'Left out of a figure', no_records_for_period:'No records in this period', duplicate_id:'Duplicate ID', duplicate_conflict:'Conflicting duplicate ID', missing_id:'Missing ID',
   schema_missing_field:'Column missing from the source', schema_new_field:'New column in the source', source_check:'Source check'
 };
 function issueName(k){
@@ -549,13 +549,15 @@ async function showRun(id){
   currentId = id;
   app.innerHTML = '<div class="skeleton">Loading your report...</div>';
   try {
-    const [mets, ins, warns, checks] = await Promise.all([
+    const [mets, ins, warns, checksRaw] = await Promise.all([
       api('report_metrics?run_id=eq.' + id + '&select=department,metric_name,metric_value,breakdown,note'),
       api('report_insights?run_id=eq.' + id + '&select=*'),
       api('data_quality_warnings?run_id=eq.' + id + '&select=source,record_id,issue,detail&order=source.asc,record_id.asc'),
-      api('source_checks?run_id=eq.' + id + '&select=source,status,record_count,missing_fields,new_fields,affected_metrics,note&order=source.asc').catch(() => [])
+      api('source_checks?run_id=eq.' + id + '&select=source,status,record_count,missing_fields,new_fields,affected_metrics,note&order=source.asc').catch(() => null)
     ]);
     if (id !== currentId) return;
+    const checksFailed = checksRaw === null;
+    const checks = checksRaw || [];
     const run = runs.find(r => r.id === id);
     const m = {};
     mets.forEach(x => { m[x.metric_name] = { ...x, metric_value: x.metric_value === null ? null : Number(x.metric_value) }; });
@@ -577,6 +579,7 @@ async function showRun(id){
 
     // 0. source problems
     html += sourcePanel(checks);
+    if (checksFailed) html += '<div class="srcpanel amber"><b class="h">We could not check the data source status</b>The figures below were saved with this report, but we could not confirm whether every source was healthy when it was built. Press "Check for updates" to try again.</div>';
 
     // 1. summary
     html += '<section class="card glow" aria-labelledby="hSummary"><div class="card-head"><h2 id="hSummary">Executive summary</h2></div>';
@@ -796,6 +799,11 @@ $('#customForm').addEventListener('submit', async e => {
     showRun(existing.id);
     return;
   }
+  if (existing && existing.status === 'completed' && Date.now() - new Date(existing.created_at).getTime() < 60 * 60 * 1000) {
+    say('This report was built less than an hour ago, so a rebuild is paused. Here is the saved report for ' + range + '.');
+    showRun(existing.id);
+    return;
+  }
   setBusy(true);
   say('');
   const prog = $('#progress');
@@ -810,8 +818,10 @@ $('#customForm').addEventListener('submit', async e => {
     let found = null;
     for (let i = 0; i < 40 && !found; i++) {
       await new Promise(res => setTimeout(res, 5000));
-      const rows = await api('report_runs?select=id,status&period_label=eq.' + encodeURIComponent(label) + '&created_at=gte.' + startedAt + '&status=in.(completed,partial)&order=created_at.desc&limit=1');
-      if (rows.length) found = rows[0];
+      try {
+        const rows = await api('report_runs?select=id,status&period_label=eq.' + encodeURIComponent(label) + '&created_at=gte.' + startedAt + '&status=in.(completed,partial)&order=created_at.desc&limit=1');
+        if (rows.length) found = rows[0];
+      } catch (pollErr) { /* one failed check, keep waiting */ }
     }
     if (!found) throw new Error('timeout');
     setBusy(false);
