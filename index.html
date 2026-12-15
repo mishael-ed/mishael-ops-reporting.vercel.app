@@ -120,6 +120,7 @@ ul.items li.l-medium{border-left-color:var(--serious)}
 .tile .d.better{color:var(--good)} .tile .d.worse{color:var(--bad)}
 .tile .d .verdict{font-weight:700;margin-left:4px;white-space:nowrap}
 .tile .hint{font-size:13px;color:var(--ink2);margin-top:6px}
+.tile .smallsample{font-size:13px;color:var(--serious);margin-top:6px;font-weight:600}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
 .chart{border:1px solid var(--border);border-radius:12px;padding:16px}
 .row{display:grid;grid-template-columns:minmax(80px,120px) 1fr;gap:10px;align-items:center;margin:8px 0;font-size:14px}
@@ -376,6 +377,44 @@ function sourcePanel(checks){
   return '<div class="srcpanel amber"><b class="h">Heads up: a data source changed</b>The report is complete. Nothing is marked unreliable.<ul>' + bad.map(li).join('') + '</ul></div>';
 }
 
+/* ---------- small-sample caveat ----------
+   Same rule the report builder uses before it lets Claude see a rate:
+   a rate or average built on fewer than MIN_N records is shown with a caution. */
+const MIN_N = 5;
+const BASIS = {
+  win_rate:              { from: ['closed_won','closed_lost'], unit: 'finished deals', one: 'finished deal' },
+  cost_per_lead:         { from: ['total_leads'],              unit: 'leads', one: 'lead' },
+  on_time_rate:          { from: ['completed_projects'],       unit: 'finished projects', one: 'finished project' },
+  avg_delay_days:        { from: ['completed_projects'],       unit: 'finished projects', one: 'finished project' },
+  attrition_rate:        { from: ['exits'],                    unit: 'leavers', one: 'leaver' },
+  time_to_hire_days:     { from: ['new_hires'],                unit: 'hires', one: 'hire' },
+  offer_acceptance_days: { from: ['offers_accepted'],          unit: 'accepted offers', one: 'accepted offer' }
+};
+function basisCount(m, key, side){
+  const b = BASIS[key]; if (!b) return null;
+  let total = 0;
+  for (const k of b.from) {
+    const r = m[k]; if (!r) return null;
+    const v = side === 'cur' ? r.metric_value : (r.breakdown ? r.breakdown.previous : null);
+    if (v === null || v === undefined || isNaN(Number(v))) return null;
+    total += Number(v);
+  }
+  return total;
+}
+function smallSampleNote(m, key, cur, prev){
+  const b = BASIS[key]; if (!b) return '';
+  if (cur === null || cur === undefined) return '';
+  const cn = basisCount(m, key, 'cur');
+  const hasPrev = prev !== null && prev !== undefined && !isNaN(Number(prev));
+  const pn = hasPrev ? basisCount(m, key, 'prev') : null;
+  const lowCur = cn !== null && cn < MIN_N;
+  const lowPrev = pn !== null && pn < MIN_N;
+  if (!lowCur && !lowPrev) return '';
+  let t = 'Small sample: based on ' + (cn === null ? 'very few' : 'only ' + nf.format(cn)) + ' ' + (cn === 1 ? b.one : b.unit) + ' this period';
+  if (pn !== null) t += ' and ' + nf.format(pn) + ' in the previous one';
+  return t + '. Treat this with care.';
+}
+
 /* ---------- tiles and charts ---------- */
 function tile(m, cfg){
   const [key, label, kind, higherBetter, hint] = cfg;
@@ -403,10 +442,11 @@ function tile(m, cfg){
   }
   const bad = UNRELIABLE.has(key);
   if (bad) { cls = ''; icon = ''; d = 'Do not rely on this figure until the source is fixed.'; }
+  const small = bad ? '' : smallSampleNote(m, key, cur, prev);
   const verdict = bad ? '' : cls === 'better' ? '<span class="verdict">✓ Better</span>' : cls === 'worse' ? '<span class="verdict">✕ Worse</span>' : '';
   return '<div class="tile' + (bad ? ' unreliable' : '') + '"><div class="l">' + esc(label) + '</div><div class="v">' + esc(fmt(cur, kind)) + '</div>' + (bad ? '<span class="unrel">⚠ Unreliable</span>' : '') +
     '<div class="d ' + cls + '">' + (icon ? '<span aria-hidden="true">' + icon + '</span> ' : '') + '<span>' + esc(d) + '</span>' + verdict + '</div>' +
-    '<div class="hint">' + esc(hint + (row && row.breakdown && row.breakdown.spend_note && !bad ? ' ' + row.breakdown.spend_note : '')) + '</div></div>';
+    '<div class="hint">' + esc(hint + (row && row.breakdown && row.breakdown.spend_note && !bad ? ' ' + row.breakdown.spend_note : '')) + '</div>' + (small ? '<div class="smallsample">' + esc(small) + '</div>' : '') + '</div>';
 }
 function tiles(m, list){ return '<div class="tiles">' + list.map(c => tile(m, c)).join('') + '</div>'; }
 
