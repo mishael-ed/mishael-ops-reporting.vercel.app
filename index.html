@@ -163,6 +163,7 @@ footer{color:var(--ink2);font-size:14px;margin-top:28px}
 .dd-btn{display:inline-flex;align-items:center;justify-content:space-between;gap:14px;min-width:230px;text-align:left}
 .dd-btn::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);flex:none}
 .dd-list{position:absolute;top:calc(100% + 6px);left:0;min-width:100%;max-height:260px;overflow:auto;margin:0;padding:6px;list-style:none;z-index:20;border-radius:12px;border:1px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,var(--grad) border-box;box-shadow:0 16px 40px rgba(0,0,0,.18)}
+.dd-empty{padding:10px 12px;color:var(--ink2);font-size:14px;white-space:nowrap}
 .dd-list button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:8px;min-height:40px;padding:8px 12px;white-space:nowrap}
 .dd-list button:hover,.dd-list button[aria-current=true]{background:var(--soft)}
 .dd-list button[aria-current=true]{color:var(--accent);font-weight:600}
@@ -213,7 +214,7 @@ footer{color:var(--ink2);font-size:14px;margin-top:28px}
         <div><input type="radio" name="period" id="pcustom" value="custom"><label for="pcustom">Custom date range</label></div>
       </div>
     </fieldset>
-    <div id="otherWrap" hidden class="picker-foot">
+    <div id="otherWrap" class="picker-foot">
       <span class="small muted" id="otherLbl">Other saved reports</span>
       <div class="dd" id="otherDd">
         <button type="button" class="dd-btn" id="otherBtn" aria-expanded="false" aria-controls="otherList" aria-labelledby="otherLbl otherVal"><span id="otherVal">Choose a report</span></button>
@@ -518,8 +519,7 @@ function syncPicker(){
     if (!has) lab.insertAdjacentHTML('beforeend', '<span class="na">&nbsp;(not saved yet)</span>');
   });
   const others = runs.filter(r => kindOf(r.period_label) === 'other');
-  $('#otherWrap').hidden = !others.length;
-  $('#otherList').innerHTML = others.map(r => '<li><button type="button" data-id="' + esc(r.id) + '">' + esc(r.period_label) + '</button></li>').join('');
+  $('#otherList').innerHTML = !others.length ? '<li class="dd-empty">No other saved reports yet</li>' : others.map(r => '<li><button type="button" data-id="' + esc(r.id) + '">' + esc(r.period_label) + '</button></li>').join('');
   const customs = runs.filter(r => kindOf(r.period_label) === 'custom');
   $('#savedWrap').hidden = !customs.length;
   $('#savedList').innerHTML = customs.slice(0, 8).map(r => {
