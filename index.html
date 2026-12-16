@@ -185,19 +185,66 @@ footer{color:var(--ink2);font-size:14px;margin-top:28px}
   .custom form>div{flex:1 1 100%}
   .custom form .btn-primary{width:100%}
 }
+input[type=email],input[type=password],#aPass{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 14px;min-height:44px;width:100%}
+input[type=email]:hover,input[type=password]:hover,#aPass:hover{border-color:var(--axis)}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+#aEmail::placeholder,#aPass::placeholder{color:var(--ink2);opacity:.55}
+.pwwrap{position:relative}
+.pwwrap #aPass{padding-right:52px}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;min-height:40px;padding:0;border:0;background:transparent;color:var(--ink2);display:flex;align-items:center;justify-content:center;border-radius:8px}
+.eye:hover{color:var(--ink);border:0}
+body.locked .t-app,body.locked .sub{display:none!important}
+body:not(.locked) .t-lock{display:none}
+body.locked .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:24px;padding-bottom:24px}
+body.locked .top{justify-content:center;text-align:center;width:100%;margin-bottom:22px}
+body.locked .top h1{font-size:28px;line-height:1.25}
+body.locked #authCard{width:100%;margin:0 auto;text-align:left}
+body.locked #authCard #authTitle{text-align:center}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+.tools .who{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#authCard{max-width:460px;margin:6vh auto 0}
+.authform{display:flex;flex-direction:column;gap:14px;margin-top:14px}
+.authform .btn-primary{width:100%}
+body.locked .hero,body.locked .picker,body.locked #progress,body.locked #app,body.locked footer,body.locked .tools,body.locked #cal,body.locked .skip{display:none!important}
+@media (max-width:640px){
+  .tools{justify-content:flex-start}
+}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body>
+<body class="locked">
 <a class="skip" href="#app">Skip to the report</a>
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>Operations Reporting</h1>
+      <h1><span class="t-lock">KOYA TALENT OPERATIONS REPORTS</span><span class="t-app">Operations Reporting</span></h1>
       <div class="sub">Sales, project delivery and people, in one place</div>
     </div>
-    <button id="refresh" type="button" title="Look for newer saved reports">Check for updates</button>
+    <div class="tools">
+      <span class="muted small who" id="acctWho"></span>
+      <button id="acctBtn" type="button">Sign out</button>
+      <button id="refresh" type="button" title="Look for newer saved reports">Check for updates</button>
+    </div>
   </div>
+
+  <section class="card" id="authCard" aria-labelledby="authTitle" hidden>
+    <h2 id="authTitle">Sign in</h2>
+    <form id="authForm" class="authform" novalidate>
+      <div>
+        <label class="fld sr" for="aEmail">Email</label>
+        <input type="email" id="aEmail" placeholder="Email" autocomplete="username" inputmode="email" required>
+      </div>
+      <div>
+        <label class="fld sr" for="aPass">Password</label>
+        <div class="pwwrap">
+          <input type="password" id="aPass" placeholder="Password" autocomplete="current-password" required>
+          <button type="button" class="eye" id="aEye" aria-label="Show password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+      </div>
+      <button type="submit" id="aIn" class="btn-primary">Sign in</button>
+    </form>
+    <div id="authMsg" class="msg" role="status" aria-live="polite"></div>
+  </section>
 
   <section class="hero" aria-labelledby="showing">
     <div class="eyebrow" id="periodName">Loading</div>
@@ -319,7 +366,10 @@ function fmtAmount(n, kind){
 }
 
 async function api(path){
-  const r = await fetch(SUPABASE_URL + '/rest/v1/' + path, { headers: { apikey: SUPABASE_KEY, Accept: 'application/json' } });
+  const t = await freshToken();
+  if (!t) { lock('Your sign-in has ended. Please sign in again.'); throw new Error('Signed out'); }
+  const r = await fetch(SUPABASE_URL + '/rest/v1/' + path, { headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + t, Accept: 'application/json' } });
+  if (r.status === 401) { saveSession(null); lock('Your sign-in has ended. Please sign in again.'); throw new Error('Signed out'); }
   if (!r.ok) throw new Error('Request failed (' + r.status + ') for ' + path.split('?')[0]);
   return r.json();
 }
@@ -830,6 +880,117 @@ function progressHtml(range, secs){
     '<div class="bar-ind" aria-hidden="true"><i></i></div><div class="muted small" style="margin-top:6px">Working for ' + mm + ':' + ss + '</div></div></div>';
 }
 
+
+/* ---------- sign in: the whole dashboard sits behind one login ---------- */
+const SESSION_KEY = 'opsreport.session';
+let session = null; // { access_token, refresh_token, expires_at (seconds), email }
+
+function saveSession(x){
+  session = x;
+  try { if (x) localStorage.setItem(SESSION_KEY, JSON.stringify(x)); else localStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked: stay signed in for this visit only */ }
+  paintAccount();
+}
+function restoreSession(){
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    const x = raw ? JSON.parse(raw) : null;
+    if (x && x.access_token && x.refresh_token) session = x;
+  } catch (e) { session = null; }
+  paintAccount();
+}
+function paintAccount(){
+  $('#acctWho').textContent = session && session.email ? 'Signed in as ' + session.email : '';
+}
+async function authCall(path, body){
+  const r = await fetch(SUPABASE_URL + '/auth/v1/' + path, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* no body */ }
+  if (!r.ok) { const err = new Error('auth'); err.status = r.status; err.code = data.error_code || data.code || ''; throw err; }
+  return data;
+}
+function toSession(d){
+  if (!d || !d.access_token) return null;
+  return {
+    access_token: d.access_token,
+    refresh_token: d.refresh_token,
+    expires_at: d.expires_at || (Math.floor(Date.now() / 1000) + (d.expires_in || 3600)),
+    email: (d.user && d.user.email) || (session && session.email) || ''
+  };
+}
+// returns a token that is good for at least another minute, or null if the person has to sign in again
+async function freshToken(){
+  if (!session) return null;
+  if (session.expires_at - Math.floor(Date.now() / 1000) > 60) return session.access_token;
+  try {
+    const x = toSession(await authCall('token?grant_type=refresh_token', { refresh_token: session.refresh_token }));
+    if (x) { saveSession(x); return x.access_token; }
+  } catch (e) { /* fall through */ }
+  saveSession(null);
+  return null;
+}
+function authWords(err){
+  const c = err && err.code, st = err && err.status;
+  if (c === 'invalid_credentials') return 'That email and password do not match. Check them and try again.';
+  if (c === 'validation_failed' || c === 'email_address_invalid') return 'That email address does not look right. Check it and try again.';
+  if (st === 429 || c === 'over_request_rate_limit') return 'Too many tries. Wait a minute and try again.';
+  return 'We could not sign you in right now. Check your internet connection and try again in a minute.';
+}
+function authMsg(text, bad){
+  const m = $('#authMsg');
+  m.textContent = text;
+  m.className = 'msg' + (bad ? ' warn' : '');
+}
+// show only the sign-in box; nothing from the dashboard is visible or loaded
+function lock(text){
+  document.body.classList.add('locked');
+  $('#app').innerHTML = '';
+  $('#progress').innerHTML = '';
+  $('#authCard').hidden = false;
+  authMsg(text || '', !!text);
+  showPassword(false);
+  if (!document.activeElement || document.activeElement === document.body) $('#aEmail').focus();
+}
+function unlock(){
+  document.body.classList.remove('locked');
+  $('#authCard').hidden = true;
+  authMsg('', false);
+  $('#aPass').value = '';
+  showPassword(false);
+}
+async function doAuth(){
+  const email = $('#aEmail').value.trim(), password = $('#aPass').value;
+  if (!email || !password) { authMsg('Please type your email and password.', true); return; }
+  $('#aIn').disabled = true;
+  authMsg('Signing you in...', false);
+  try {
+    const x = toSession(await authCall('token?grant_type=password', { email, password }));
+    if (!x) { authMsg('We could not sign you in. Check your email and password and try again.', true); return; }
+    saveSession(x);
+    unlock();
+    load();
+  } catch (err) {
+    authMsg(authWords(err), true);
+  } finally {
+    $('#aIn').disabled = false;
+  }
+}
+const EYE_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
+function showPassword(on){
+  $('#aPass').type = on ? 'text' : 'password';
+  $('#aEye').setAttribute('aria-pressed', on ? 'true' : 'false');
+  $('#aEye').setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+  $('#aEye').innerHTML = on ? EYE_OFF : EYE_ON;
+}
+$('#aEye').addEventListener('click', () => showPassword($('#aPass').type === 'password'));
+$('#authForm').addEventListener('submit', e => { e.preventDefault(); doAuth(); });
+$('#acctBtn').addEventListener('click', async () => {
+  const t = session && session.access_token;
+  saveSession(null);
+  lock('');
+  if (t) { try { await fetch(SUPABASE_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + t } }); } catch (e) { /* signed out here either way */ } }
+});
+
 $('#customForm').addEventListener('submit', async e => {
   e.preventDefault();
   if (busy) return;
@@ -850,6 +1011,8 @@ $('#customForm').addEventListener('submit', async e => {
     showRun(existing.id);
     return;
   }
+  const token = await freshToken();
+  if (!token) { lock('Your sign-in has ended. Please sign in again.'); return; }
   setBusy(true);
   say('');
   const prog = $('#progress');
@@ -863,7 +1026,7 @@ $('#customForm').addEventListener('submit', async e => {
     (await api('report_runs?select=id&period_label=eq.' + encodeURIComponent(label) + '&order=created_at.desc&limit=10')).forEach(x => known.add(x.id));
   } catch (e) { /* carry on */ }
   try {
-    const r = await fetch(WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ period: 'custom', start: s, end: en }) });
+    const r = await fetch(WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ period: 'custom', start: s, end: en, token }) });
     if (!r.ok) throw new Error('webhook');
     let found = null;
     let started = false;
@@ -905,7 +1068,11 @@ $('#customForm').addEventListener('submit', async e => {
     setBusy(false);
   }
 });
-load();
+(async () => {
+  restoreSession();
+  if (await freshToken()) { unlock(); load(); }
+  else lock('');
+})();
 </script>
 </body>
 </html>
