@@ -103,6 +103,18 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-bottom:16px}
 .grid2 .card{margin-bottom:0}
+/* folded "needs attention" and "do next" cards */
+.grid2{align-items:start}
+.grid2 details.fold{margin-top:0;font-size:inherit;padding:0}
+.fold>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:18px 24px;cursor:pointer;list-style:none;color:var(--ink);font-weight:inherit;min-height:44px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:"\25BE";margin-left:auto;color:var(--accent);font-size:18px;transition:transform .15s}
+.fold[open]>summary::after{transform:rotate(180deg)}
+.fold>summary h2{margin:0}
+.fold-count{background:var(--tint);color:var(--accent);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600}
+.fold-sub{flex-basis:100%;order:3;color:var(--ink2);font-size:15px;font-weight:400}
+.fold-body{padding:0 24px 24px}
+@media (max-width:720px){.fold>summary{padding:14px 18px}.fold-body{padding:0 18px 18px}}
 ul.items{list-style:none;margin:0;padding:0;display:grid;gap:18px}
 ul.items li{border-left:3px solid var(--axis);padding:2px 0 2px 14px}
 ul.items li.l-high{border-left-color:var(--bad)}
@@ -688,10 +700,21 @@ async function showRun(id){
     }
     html += '</section>';
 
-    // 2. risks and actions
+    // 2. risks and actions, folded so the numbers stay close
+    const rkList = (ai && ai.risks) || [];
+    const acList = (ai && ai.recommended_actions) || [];
+    const rkHigh = rkList.filter(x => x.severity === 'high').length;
+    const foldCard = (id, title, sub, badge, body) =>
+      '<details class="card fold"><summary><h2 id="' + id + '">' + title + '</h2>' +
+      (badge ? '<span class="fold-count">' + badge + '</span>' : '') +
+      '<span class="fold-sub">' + sub + '</span></summary><div class="fold-body">' + body + '</div></details>';
     html += '<div class="grid2">' +
-      '<section class="card" aria-labelledby="hRisk"><div class="card-head"><h2 id="hRisk">What needs attention</h2><p>Risks and unusual results flagged by the AI.</p></div>' + items(ai && ai.risks, 'risk', noSummary && !(ai && ai.risks && ai.risks.length)) + '</section>' +
-      '<section class="card" aria-labelledby="hAct"><div class="card-head"><h2 id="hAct">What to do next</h2><p>Actions the AI recommends, most important first.</p></div>' + items(ai && ai.recommended_actions, 'action', noSummary && !(ai && ai.recommended_actions && ai.recommended_actions.length)) + '</section>' +
+      foldCard('hRisk', 'What needs attention', 'Risks and unusual results flagged by the AI.',
+        rkList.length ? rkList.length + (rkHigh ? ' &middot; ' + rkHigh + ' high' : '') : '',
+        items(ai && ai.risks, 'risk', noSummary && !rkList.length)) +
+      foldCard('hAct', 'What to do next', 'Actions the AI recommends, most important first.',
+        acList.length ? String(acList.length) : '',
+        items(ai && ai.recommended_actions, 'action', noSummary && !acList.length)) +
       '</div>';
 
     // 3. numbers
